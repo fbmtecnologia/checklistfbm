@@ -226,11 +226,11 @@ export default function Home() {
   return (
     <div className="min-h-screen relative overflow-hidden bg-gradient-to-b from-white via-blue-50/30 to-white">
       {/* Background Logo - Editorial Style */}
-      <div className="fixed inset-0 pointer-events-none opacity-[0.08] -right-40 -top-40 z-0">
+      <div className="fixed inset-0 pointer-events-none opacity-[0.15] left-0 top-1/4 z-0">
         <img
           src="/manus-storage/logo-workmed_03cc8800.png"
           alt="Logo Background"
-          className="w-[500px] h-[500px] object-contain"
+          className="w-[700px] h-[700px] object-contain"
         />
       </div>
 
