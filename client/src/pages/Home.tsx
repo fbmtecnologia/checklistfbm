@@ -1,20 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useAuth } from "@/_core/hooks/useAuth";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { CheckCircle2, Circle, Plus, Trash2, Edit2 } from "lucide-react";
 import { toast } from "sonner";
-
-interface Update {
-  id: string;
-  category: "common" | "intermediate" | "important";
-  number: number;
-  description: string;
-  completed: boolean;
-  createdAt: Date;
-}
+import { trpc } from "@/lib/trpc";
 
 const CATEGORY_LABELS = {
   common: "Atualizações Comuns",
@@ -35,68 +27,96 @@ const CATEGORY_ACCENT = {
 };
 
 export default function Home() {
-  const [updates, setUpdates] = useState<Update[]>(() => {
-    const saved = localStorage.getItem("updates");
-    return saved ? JSON.parse(saved) : [];
-  });
-
+  const { user, isAuthenticated } = useAuth();
   const [newDescription, setNewDescription] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<"common" | "intermediate" | "important">("common");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDescription, setEditDescription] = useState("");
 
-  useEffect(() => {
-    localStorage.setItem("updates", JSON.stringify(updates));
-  }, [updates]);
+  // Fetch updates from database
+  const { data: updates = [], isLoading, refetch } = trpc.updates.list.useQuery(undefined, {
+    enabled: isAuthenticated,
+  });
 
-  const getNextNumber = (category: string) => {
-    const categoryUpdates = updates.filter((u) => u.category === category);
-    return categoryUpdates.length + 1;
-  };
+  // Mutations
+  const createMutation = trpc.updates.create.useMutation({
+    onSuccess: () => {
+      refetch();
+      setNewDescription("");
+      toast.success("Atualização adicionada com sucesso!");
+    },
+    onError: (error) => {
+      toast.error(error.message || "Erro ao adicionar atualização");
+    },
+  });
 
-  const handleAddUpdate = () => {
+  const updateMutation = trpc.updates.update.useMutation({
+    onSuccess: () => {
+      refetch();
+      setEditingId(null);
+      setEditDescription("");
+      toast.success("Atualização editada com sucesso!");
+    },
+    onError: (error) => {
+      toast.error(error.message || "Erro ao editar atualização");
+    },
+  });
+
+  const deleteMutation = trpc.updates.delete.useMutation({
+    onSuccess: () => {
+      refetch();
+      toast.success("Atualização removida");
+    },
+    onError: (error) => {
+      toast.error(error.message || "Erro ao remover atualização");
+    },
+  });
+
+  const toggleCompleteMutation = trpc.updates.toggleComplete.useMutation({
+    onSuccess: () => {
+      refetch();
+    },
+    onError: (error) => {
+      toast.error(error.message || "Erro ao atualizar status");
+    },
+  });
+
+  const handleAddUpdate = async () => {
     if (!newDescription.trim()) {
       toast.error("Descrição não pode estar vazia");
       return;
     }
 
-    const newUpdate: Update = {
-      id: Date.now().toString(),
+    await createMutation.mutateAsync({
       category: selectedCategory,
-      number: getNextNumber(selectedCategory),
       description: newDescription,
-      completed: false,
-      createdAt: new Date(),
-    };
-
-    setUpdates([...updates, newUpdate]);
-    setNewDescription("");
-    toast.success("Atualização adicionada com sucesso!");
+    });
   };
 
-  const handleToggleComplete = (id: string) => {
-    setUpdates(
-      updates.map((u) => (u.id === id ? { ...u, completed: !u.completed } : u))
-    );
+  const handleToggleComplete = async (id: number) => {
+    const update = updates.find((u) => u.id === id);
+    if (update) {
+      await toggleCompleteMutation.mutateAsync({
+        id,
+        completed: !update.completed,
+      });
+    }
   };
 
-  const handleDeleteUpdate = (id: string) => {
-    setUpdates(updates.filter((u) => u.id !== id));
-    toast.success("Atualização removida");
+  const handleDeleteUpdate = async (id: number) => {
+    await deleteMutation.mutateAsync({ id });
   };
 
-  const handleEditUpdate = (id: string, newDescription: string) => {
-    if (!newDescription.trim()) {
+  const handleEditUpdate = async (id: number, newDesc: string) => {
+    if (!newDesc.trim()) {
       toast.error("Descrição não pode estar vazia");
       return;
     }
 
-    setUpdates(
-      updates.map((u) => (u.id === id ? { ...u, description: newDescription } : u))
-    );
-    setEditingId(null);
-    setEditDescription("");
-    toast.success("Atualização editada com sucesso!");
+    await updateMutation.mutateAsync({
+      id,
+      description: newDesc,
+    });
   };
 
   const groupedUpdates = {
@@ -133,7 +153,8 @@ export default function Home() {
                   <div className="flex items-start gap-4">
                     <button
                       onClick={() => handleToggleComplete(update.id)}
-                      className="mt-0.5 flex-shrink-0 transition-all duration-300 hover:scale-125 active:scale-95"
+                      disabled={toggleCompleteMutation.isPending}
+                      className="mt-0.5 flex-shrink-0 transition-all duration-300 hover:scale-125 active:scale-95 disabled:opacity-50"
                     >
                       {update.completed ? (
                         <CheckCircle2 className={`w-6 h-6 ${CATEGORY_ACCENT[category]}`} />
@@ -166,13 +187,13 @@ export default function Home() {
                         variant="ghost"
                         size="sm"
                         onClick={() => {
-                          setEditingId(update.id);
+                          setEditingId(String(update.id));
                           setEditDescription(update.description);
                         }}
-                        className="h-8 w-8 p-0 hover:bg-gray-200/50 transition-colors duration-200"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </Button>
+                            className="h-8 w-8 p-0 hover:bg-gray-200/50 transition-colors duration-200"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </Button>
                         </DialogTrigger>
                         <DialogContent>
                           <DialogHeader>
@@ -196,6 +217,7 @@ export default function Home() {
                                 onClick={() =>
                                   handleEditUpdate(update.id, editDescription)
                                 }
+                                disabled={updateMutation.isPending}
                               >
                                 Salvar
                               </Button>
@@ -208,7 +230,8 @@ export default function Home() {
                         variant="ghost"
                         size="sm"
                         onClick={() => handleDeleteUpdate(update.id)}
-                        className="h-8 w-8 p-0 text-red-500 hover:text-red-700 hover:bg-red-50/50 transition-all duration-200"
+                        disabled={deleteMutation.isPending}
+                        className="h-8 w-8 p-0 text-red-500 hover:text-red-700 hover:bg-red-50/50 transition-all duration-200 disabled:opacity-50"
                       >
                         <Trash2 className="w-4 h-4" />
                       </Button>
@@ -222,6 +245,20 @@ export default function Home() {
       </div>
     );
   };
+
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-white via-blue-50/30 to-white">
+        <div className="text-center">
+          <h1 className="text-4xl font-display text-gray-900 mb-4">Sistema de Atualizações</h1>
+          <p className="text-gray-600 mb-6">Faça login para acessar seu checklist de atualizações</p>
+          <Button onClick={() => window.location.href = "/api/oauth/callback"} className="bg-blue-600 hover:bg-blue-700">
+            Fazer Login
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen relative overflow-hidden bg-gradient-to-b from-white via-blue-50/30 to-white">
@@ -238,16 +275,26 @@ export default function Home() {
       <div className="relative z-10 backdrop-blur-[0.5px]">
         {/* Header */}
         <header className="border-b border-gray-200 bg-white/98 backdrop-blur-md sticky top-0 z-20 shadow-sm">
-          <div className="max-w-6xl mx-auto px-6 py-8">
-            <div className="mb-2">
+          <div className="max-w-6xl mx-auto px-6 py-8 flex justify-between items-start">
+            <div>
               <span className="inline-block text-xs font-accent tracking-widest text-blue-600 uppercase mb-2">Gerenciador de Atualizações</span>
+              <h1 className="text-5xl font-display text-gray-900 mb-2">
+                Sistema de Atualizações
+              </h1>
+              <p className="text-gray-600 text-lg">
+                Organize e acompanhe todas as atualizações de seus sistemas de forma elegante e eficiente
+              </p>
             </div>
-            <h1 className="text-5xl font-display text-gray-900 mb-2">
-              Sistema de Atualizações
-            </h1>
-            <p className="text-gray-600 text-lg">
-              Organize e acompanhe todas as atualizações de seus sistemas de forma elegante e eficiente
-            </p>
+            <Button
+              variant="outline"
+              onClick={() => {
+                // Logout will be implemented via trpc.auth.logout
+                window.location.href = "/api/logout";
+              }}
+              className="mt-2"
+            >
+              Sair
+            </Button>
           </div>
         </header>
 
@@ -302,30 +349,39 @@ export default function Home() {
 
               <Button
                 onClick={handleAddUpdate}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
+                disabled={createMutation.isPending || isLoading}
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 rounded-lg transition-all duration-200 flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <Plus className="w-5 h-5" />
-                Adicionar Atualização
+                {createMutation.isPending ? "Adicionando..." : "Adicionar Atualização"}
               </Button>
             </div>
           </Card>
 
           {/* Updates by Category */}
           <div>
-            {renderCategory("common")}
-            {renderCategory("intermediate")}
-            {renderCategory("important")}
-
-            {updates.length === 0 && (
-              <div className="text-center py-20">
-                <div className="text-7xl mb-6 opacity-50">📋</div>
-                <h3 className="text-3xl font-display text-gray-900 mb-3">
-                  Nenhuma atualização ainda
-                </h3>
-                <p className="text-gray-600 text-lg max-w-md mx-auto">
-                  Comece adicionando sua primeira atualização no formulário acima para organizar seus sistemas
-                </p>
+            {isLoading ? (
+              <div className="text-center py-12">
+                <p className="text-gray-600">Carregando atualizações...</p>
               </div>
+            ) : (
+              <>
+                {renderCategory("common")}
+                {renderCategory("intermediate")}
+                {renderCategory("important")}
+
+                {updates.length === 0 && (
+                  <div className="text-center py-20">
+                    <div className="text-7xl mb-6 opacity-50">📋</div>
+                    <h3 className="text-3xl font-display text-gray-900 mb-3">
+                      Nenhuma atualização ainda
+                    </h3>
+                    <p className="text-gray-600 text-lg max-w-md mx-auto">
+                      Comece adicionando sua primeira atualização no formulário acima para organizar seus sistemas
+                    </p>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </main>
